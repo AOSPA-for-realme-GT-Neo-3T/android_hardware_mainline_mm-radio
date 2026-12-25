@@ -652,9 +652,9 @@ fn coordinate_vowifi_handover() {
     if deadline <= 20 {
         return;
     }
-    set_prop_c(b"vendor.rmx.vowifi.hold\0", &deadline.to_string());
+    set_prop_c(b"vendor.spartan.vowifi.hold\0", &deadline.to_string());
     for _ in 0..18 {
-        let st = get_prop_c(b"vendor.rmx.ims.state\0");
+        let st = get_prop_c(b"vendor.spartan.ims.state\0");
         if !matches!(
             st.as_str(),
             "waiting" | "address_sent" | "wwan_registering" | "wwan_registered" | "wwan_voice_available" | "stopping"

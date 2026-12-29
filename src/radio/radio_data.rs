@@ -8,6 +8,7 @@
 use crate::mm_zbus::mm_bearer_proxy::BearerProxy;
 use crate::mm_zbus::mm_modem_proxy::ModemProxy;
 use crate::utils::error::Error;
+use crate::utils::netlink;
 use crate::utils::iradio::{
     declare_async_iradio, entry_check, not_implemented, okay, shared, sharedmut,
 };
@@ -26,7 +27,6 @@ use tokio::sync::RwLock;
 use binder::{BinderFeatures, Strong};
 use log::{info, warn};
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::Arc;
 use zbus::export::async_trait::async_trait;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -52,35 +52,25 @@ fn mm_ip_type(protocol: PdpProtocolType) -> u32 {
     }
 }
 
-fn run_ip(args: &[&str]) -> bool {
-    match Command::new("/system/bin/ip").args(args).output() {
-        Ok(out) if out.status.success() => return true,
-        Ok(out) => warn!("interface operation {} failed ({})", args[0], out.status),
-        Err(e) => warn!("interface operation {} unavailable ({:?})", args[0], e.kind()),
-    }
-    false
-}
-
 fn configure_interface(ifname: &str, mtu: i32, addresses: &[(String, i32)]) -> bool {
     if ifname.is_empty() || addresses.is_empty() {
         return false;
     }
-    let mtu_str = mtu.max(1280).to_string();
-    if !run_ip(&["link", "set", "dev", ifname, "mtu", &mtu_str, "up"]) {
-        return false;
+    let cidrs = addresses.iter().map(|(cidr, _)| cidr.as_str());
+    match netlink::configure(ifname, mtu.max(1280) as u32, cidrs) {
+        Ok(()) => true,
+        Err(e) => {
+            warn!("interface setup failed: {}", e);
+            teardown_interface(ifname);
+            false
+        }
     }
-    if !run_ip(&["addr", "flush", "dev", ifname, "scope", "global"])
-        || !addresses.iter().all(|(cidr, _)| run_ip(&["addr", "replace", cidr, "dev", ifname]))
-    {
-        teardown_interface(ifname);
-        return false;
-    }
-    true
 }
 
 fn teardown_interface(ifname: &str) {
-    run_ip(&["addr", "flush", "dev", ifname, "scope", "global"]);
-    run_ip(&["link", "set", "dev", ifname, "down"]);
+    if let Err(e) = netlink::teardown(ifname) {
+        warn!("interface teardown failed: {}", e);
+    }
 }
 
 struct ActiveBearer {
